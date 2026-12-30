@@ -1,0 +1,30 @@
+{
+  "name": "business-api-server-2800",
+  "version": "1.0.0",
+  "description": "Business API Server (Port 2800) with Security Server validation (Port 4000)",
+  "main": "api-server-2800.js",
+  "scripts": {
+    "start": "node api-server-2800.js",
+    "dev": "nodemon api-server-2800.js",
+    "install-deps": "npm install express cors node-fetch",
+    "install-dev": "npm install --save-dev nodemon"
+  },
+  "keywords": [
+    "authentication",
+    "api",
+    "jwt",
+    "keycloak",
+    "express",
+    "multi-tier"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "node-fetch": "^2.6.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}

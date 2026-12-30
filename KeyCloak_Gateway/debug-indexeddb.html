@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IndexedDB Debug Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        .output {
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            white-space: pre-wrap;
+            font-family: monospace;
+            border-left: 4px solid #007bff;
+        }
+        .error {
+            border-left-color: #dc3545;
+            background-color: #f8d7da;
+        }
+        .success {
+            border-left-color: #28a745;
+            background-color: #d4edda;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 IndexedDB Debug Tool</h1>
+        <p><strong>Current Origin:</strong> <span id="current-origin"></span></p>
+        
+        <h3>🧪 Test Operations</h3>
+        <button onclick="testIndexedDBConnection()">Test IndexedDB Connection</button>
+        <button onclick="checkStoredTokens()">Check Stored Tokens</button>
+        <button onclick="checkUISelection()">Check UI Selection</button>
+        <button onclick="storeTestToken()">Store Test Token</button>
+        <button onclick="clearAllData()">Clear All Data</button>
+        
+        <h3>📊 Results</h3>
+        <div id="output" class="output">Click a button above to test IndexedDB functionality...</div>
+    </div>
+
+    <script>
+        // Set current origin
+        document.getElementById('current-origin').textContent = window.location.origin;
+
+        function log(message, type = 'info') {
+            const output = document.getElementById('output');
+            const timestamp = new Date().toISOString();
+            const logMessage = `[${timestamp}] ${message}\n`;
+            
+            output.textContent += logMessage;
+            output.className = `output ${type}`;
+            
+            // Also log to console
+            console.log(message);
+            
+            // Scroll to bottom
+            output.scrollTop = output.scrollHeight;
+        }
+
+        function clearOutput() {
+            document.getElementById('output').textContent = '';
+        }
+
+        async function testIndexedDBConnection() {
+            clearOutput();
+            log('🔄 Testing IndexedDB connection...');
+            
+            try {
+                const dbName = 'CrossOriginAuthDB';
+                const version = 1;
+                
+                const request = indexedDB.open(dbName, version);
+                
+                request.onerror = () => {
+                    log('❌ Failed to open IndexedDB: ' + request.error, 'error');
+                };
+                
+                request.onsuccess = () => {
+                    const db = request.result;
+                    log('✅ IndexedDB connection successful!', 'success');
+                    log(`Database name: ${db.name}`);
+                    log(`Database version: ${db.version}`);
+                    log(`Object stores: ${Array.from(db.objectStoreNames).join(', ')}`);
+                    db.close();
+                };
+                
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    log('🔧 Database upgrade needed, creating stores...');
+                    
+                    if (!db.objectStoreNames.contains('auth_tokens')) {
+                        const tokenStore = db.createObjectStore('auth_tokens', { keyPath: 'id' });
+                        tokenStore.createIndex('expiresAt', 'expiresAt', { unique: false });
+                        tokenStore.createIndex('sourceOrigin', 'sourceOrigin', { unique: false });
+                        log('📦 Created auth_tokens store');
+                    }
+                    
+                    if (!db.objectStoreNames.contains('ui_selections')) {
+                        const uiStore = db.createObjectStore('ui_selections', { keyPath: 'id' });
+                        uiStore.createIndex('selectedAt', 'selectedAt', { unique: false });
+                        uiStore.createIndex('targetUI', 'targetUI', { unique: false });
+                        log('📦 Created ui_selections store');
+                    }
+                };
+                
+            } catch (error) {
+                log('❌ IndexedDB test failed: ' + error.message, 'error');
+            }
+        }
+
+        async function checkStoredTokens() {
+            clearOutput();
+            log('🔍 Checking stored authentication tokens...');
+            
+            try {
+                const request = indexedDB.open('CrossOriginAuthDB', 1);
+                
+                request.onsuccess = () => {
+                    const db = request.result;
+                    const transaction = db.transaction(['auth_tokens'], 'readonly');
+                    const store = transaction.objectStore('auth_tokens');
+                    const getRequest = store.get('current_auth_token');
+                    
+                    getRequest.onsuccess = () => {
+                        const tokenData = getRequest.result;
+                        
+                        if (tokenData) {
+                            log('✅ Token found in IndexedDB:', 'success');
+                            log(`User: ${tokenData.userInfo?.preferred_username || 'Unknown'}`);
+                            log(`Token type: ${tokenData.tokenType || 'Unknown'}`);
+                            log(`Expires at: ${new Date(tokenData.expiresAt).toISOString()}`);
+                            log(`Source origin: ${tokenData.sourceOrigin || 'Unknown'}`);
+                            log(`Is expired: ${Date.now() >= tokenData.expiresAt ? 'Yes' : 'No'}`);
+                            
+                            if (tokenData.idToken) {
+                                log(`Token preview: ${tokenData.idToken.substring(0, 50)}...`);
+                            }
+                        } else {
+                            log('ℹ️ No authentication token found in IndexedDB');
+                        }
+                    };
+                    
+                    getRequest.onerror = () => {
+                        log('❌ Failed to retrieve token: ' + getRequest.error, 'error');
+                    };
+                    
+                    db.close();
+                };
+                
+                request.onerror = () => {
+                    log('❌ Failed to open database: ' + request.error, 'error');
+                };
+                
+            } catch (error) {
+                log('❌ Check tokens failed: ' + error.message, 'error');
+            }
+        }
+
+        async function checkUISelection() {
+            clearOutput();
+            log('🎯 Checking UI selection data...');
+            
+            try {
+                const request = indexedDB.open('CrossOriginAuthDB', 1);
+                
+                request.onsuccess = () => {
+                    const db = request.result;
+                    const transaction = db.transaction(['ui_selections'], 'readonly');
+                    const store = transaction.objectStore('ui_selections');
+                    const getRequest = store.get('current_ui_selection');
+                    
+                    getRequest.onsuccess = () => {
+                        const selectionData = getRequest.result;
+                        
+                        if (selectionData) {
+                            log('✅ UI selection found:', 'success');
+                            log(`Target UI: ${selectionData.targetUI}`);
+                            log(`Target URL: ${selectionData.targetURL}`);
+                            log(`Selected at: ${new Date(selectionData.selectedAt).toISOString()}`);
+                            log(`Source origin: ${selectionData.sourceOrigin}`);
+                        } else {
+                            log('ℹ️ No UI selection found in IndexedDB');
+                        }
+                    };
+                    
+                    getRequest.onerror = () => {
+                        log('❌ Failed to retrieve UI selection: ' + getRequest.error, 'error');
+                    };
+                    
+                    db.close();
+                };
+                
+                request.onerror = () => {
+                    log('❌ Failed to open database: ' + request.error, 'error');
+                };
+                
+            } catch (error) {
+                log('❌ Check UI selection failed: ' + error.message, 'error');
+            }
+        }
+
+        async function storeTestToken() {
+            clearOutput();
+            log('💾 Storing test token...');
+            
+            try {
+                const request = indexedDB.open('CrossOriginAuthDB', 1);
+                
+                request.onsuccess = () => {
+                    const db = request.result;
+                    const transaction = db.transaction(['auth_tokens'], 'readwrite');
+                    const store = transaction.objectStore('auth_tokens');
+                    
+                    const testToken = {
+                        id: 'current_auth_token',
+                        idToken: 'test.jwt.token.for.debugging.purposes',
+                        tokenType: 'Bearer',
+                        expiresAt: Date.now() + (60 * 60 * 1000), // 1 hour from now
+                        issuedAt: Date.now(),
+                        userInfo: {
+                            sub: 'test-user-id',
+                            preferred_username: 'testuser',
+                            email: 'test@example.com',
+                            roles: ['ROLE_USER'],
+                            groups: ['ROLE_USER']
+                        },
+                        targetUI: 'localhost:2700',
+                        sourceOrigin: window.location.origin
+                    };
+                    
+                    const putRequest = store.put(testToken);
+                    
+                    putRequest.onsuccess = () => {
+                        log('✅ Test token stored successfully!', 'success');
+                        log(`Token ID: ${testToken.id}`);
+                        log(`User: ${testToken.userInfo.preferred_username}`);
+                        log(`Expires: ${new Date(testToken.expiresAt).toISOString()}`);
+                    };
+                    
+                    putRequest.onerror = () => {
+                        log('❌ Failed to store test token: ' + putRequest.error, 'error');
+                    };
+                    
+                    db.close();
+                };
+                
+                request.onerror = () => {
+                    log('❌ Failed to open database: ' + request.error, 'error');
+                };
+                
+            } catch (error) {
+                log('❌ Store test token failed: ' + error.message, 'error');
+            }
+        }
+
+        async function clearAllData() {
+            if (!confirm('Are you sure you want to clear all IndexedDB data?')) {
+                return;
+            }
+            
+            clearOutput();
+            log('🧹 Clearing all IndexedDB data...');
+            
+            try {
+                const request = indexedDB.open('CrossOriginAuthDB', 1);
+                
+                request.onsuccess = () => {
+                    const db = request.result;
+                    const transaction = db.transaction(['auth_tokens', 'ui_selections'], 'readwrite');
+                    
+                    const tokenStore = transaction.objectStore('auth_tokens');
+                    const uiStore = transaction.objectStore('ui_selections');
+                    
+                    const clearTokens = tokenStore.clear();
+                    const clearUI = uiStore.clear();
+                    
+                    Promise.all([
+                        new Promise(resolve => { clearTokens.onsuccess = resolve; }),
+                        new Promise(resolve => { clearUI.onsuccess = resolve; })
+                    ]).then(() => {
+                        log('✅ All IndexedDB data cleared successfully!', 'success');
+                    });
+                    
+                    db.close();
+                };
+                
+                request.onerror = () => {
+                    log('❌ Failed to open database: ' + request.error, 'error');
+                };
+                
+            } catch (error) {
+                log('❌ Clear data failed: ' + error.message, 'error');
+            }
+        }
+
+        // Auto-run connection test on page load
+        window.addEventListener('load', () => {
+            setTimeout(testIndexedDBConnection, 1000);
+        });
+    </script>
+</body>
+</html>

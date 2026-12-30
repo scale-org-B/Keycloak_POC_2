@@ -1,0 +1,16 @@
+{
+  "name": "countries-frontend",
+  "version": "1.0.0",
+  "description": "Frontend UI for countries - Port 2700",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  },
+  "keywords": ["ui", "frontend", "countries"],
+  "author": "POC Team",
+  "license": "MIT"
+}

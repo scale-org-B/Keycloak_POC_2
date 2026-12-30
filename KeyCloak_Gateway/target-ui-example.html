@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Target UI - Port 2700</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .status.success {
+            background-color: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+        .status.error {
+            background-color: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+        .status.info {
+            background-color: #d1ecf1;
+            border: 1px solid #bee5eb;
+            color: #0c5460;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button.danger {
+            background-color: #dc3545;
+        }
+        button.danger:hover {
+            background-color: #c82333;
+        }
+        .user-info {
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+        .api-response {
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            border-left: 4px solid #007bff;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+        .loading {
+            color: #6c757d;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 Target UI Application</h1>
+        <p><strong>Port:</strong> 2700 | <strong>Origin:</strong> <span id="current-origin"></span></p>
+        
+        <div id="auth-status" class="status info">
+            <div class="loading">🔄 Checking authentication status...</div>
+        </div>
+
+        <div id="user-section" style="display: none;">
+            <h3>👤 User Information</h3>
+            <div id="user-info" class="user-info"></div>
+            
+            <h3>🔧 Actions</h3>
+            <button onclick="testDirectAuth()">🔐 Test Direct Auth (Port 4000)</button>
+            <button onclick="testBusinessAPI()">📊 Test Business API (Port 2800)</button>
+            <button onclick="createBusinessData()">📝 Create Business Data</button>
+            <button onclick="getUserData()">👤 Get User Data</button>
+            <button onclick="refreshToken()">🔄 Refresh Token</button>
+            <button onclick="logout()" class="danger">🚪 Logout</button>
+        </div>
+
+        <div id="no-auth-section" style="display: none;">
+            <h3>🔒 Authentication Required</h3>
+            <p>No valid authentication found. Please login first.</p>
+            <button onclick="redirectToLogin()">🔐 Go to Login</button>
+        </div>
+
+        <div id="api-section" style="display: none;">
+            <h3>📡 API Response</h3>
+            <div id="api-response" class="api-response"></div>
+        </div>
+
+        <div id="debug-section">
+            <h3>🐛 Debug Information</h3>
+            <button onclick="showDebugInfo()">Show Debug Info</button>
+            <button onclick="clearAllData()">🧹 Clear All Data</button>
+            <button onclick="recreateIndexedDB()" style="background-color: #dc3545;">🔄 Fix IndexedDB</button>
+            <div id="debug-info" style="display: none; margin-top: 15px;"></div>
+        </div>
+    </div>
+
+    <!-- Include axios for API calls -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    
+    <!-- Include our token manager -->
+    <script src="target-ui-token-utils.js"></script>
+
+    <script>
+        // Set current origin
+        document.getElementById('current-origin').textContent = window.location.origin;
+
+        // Authentication event handlers
+        window.addEventListener('authenticationReady', (event) => {
+            console.log('🎉 Authentication ready event received:', event.detail);
+            showAuthenticatedUI(event.detail);
+        });
+
+        window.addEventListener('authenticationFailed', (event) => {
+            console.log('❌ Authentication failed event received:', event.detail);
+            showUnauthenticatedUI();
+        });
+
+        function showAuthenticatedUI(authData) {
+            const statusDiv = document.getElementById('auth-status');
+            statusDiv.className = 'status success';
+            statusDiv.innerHTML = `
+                <strong>✅ Authentication Successful!</strong><br>
+                Welcome, ${authData.userInfo.preferred_username}!
+            `;
+
+            const userInfoDiv = document.getElementById('user-info');
+            userInfoDiv.innerHTML = `
+                <strong>Username:</strong> ${authData.userInfo.preferred_username}<br>
+                <strong>Email:</strong> ${authData.userInfo.email || 'N/A'}<br>
+                <strong>Name:</strong> ${authData.userInfo.name || 'N/A'}<br>
+                <strong>Roles:</strong> ${authData.userInfo.roles ? authData.userInfo.roles.join(', ') : 'N/A'}
+            `;
+
+            document.getElementById('user-section').style.display = 'block';
+            document.getElementById('no-auth-section').style.display = 'none';
+        }
+
+        function showUnauthenticatedUI() {
+            const statusDiv = document.getElementById('auth-status');
+            statusDiv.className = 'status error';
+            statusDiv.innerHTML = `
+                <strong>❌ Authentication Failed</strong><br>
+                No valid authentication token found.
+            `;
+
+            document.getElementById('user-section').style.display = 'none';
+            document.getElementById('no-auth-section').style.display = 'block';
+        }
+
+        async function testDirectAuth() {
+            const responseDiv = document.getElementById('api-response');
+            const apiSection = document.getElementById('api-section');
+
+            responseDiv.textContent = '🔄 Testing direct authentication with Security Server (Port 4000)...';
+            apiSection.style.display = 'block';
+
+            try {
+                // Test direct API call to security server (port 4000)
+                const response = await axios.get('http://localhost:4000/api/authenticate');
+
+                responseDiv.textContent = `✅ Direct Auth Successful!\n\nStatus: ${response.status}\nResponse: Authentication validated directly with Security Server`;
+            } catch (error) {
+                console.error('Direct auth failed:', error);
+
+                let errorMessage = '❌ Direct Auth Failed!\n\n';
+                if (error.response) {
+                    errorMessage += `Status: ${error.response.status}\n`;
+                    errorMessage += `Response: ${JSON.stringify(error.response.data, null, 2)}`;
+                } else if (error.request) {
+                    errorMessage += 'No response received from Security Server.\nCheck if the Security Server is running on port 4000.';
+                } else {
+                    errorMessage += `Error: ${error.message}`;
+                }
+
+                responseDiv.textContent = errorMessage;
+            }
+        }
+
+        async function testBusinessAPI() {
+            const responseDiv = document.getElementById('api-response');
+            const apiSection = document.getElementById('api-section');
+
+            responseDiv.textContent = '🔄 Calling Countries API (Port 2800 → Port 4000 validation)...';
+            apiSection.style.display = 'block';
+
+            try {
+                // Call countries API on port 2800 (which validates with port 4000)
+                const response = await axios.get('http://localhost:2800/api/countries');
+
+                responseDiv.textContent = `✅ Countries API Call Successful!\n\nFlow: Port 2700 → Port 2800 → Port 4000 (validation) → Port 2800 (response)\n\nStatus: ${response.status}\nResponse: ${JSON.stringify(response.data, null, 2)}`;
+            } catch (error) {
+                console.error('Business API call failed:', error);
+
+                let errorMessage = '❌ Business API Call Failed!\n\n';
+                if (error.response) {
+                    errorMessage += `Status: ${error.response.status}\n`;
+                    errorMessage += `Response: ${JSON.stringify(error.response.data, null, 2)}`;
+                } else if (error.request) {
+                    errorMessage += 'No response received from Countries API.\nCheck if the backend server is running on port 2800.';
+                } else {
+                    errorMessage += `Error: ${error.message}`;
+                }
+
+                responseDiv.textContent = errorMessage;
+            }
+        }
+
+        async function createBusinessData() {
+            const responseDiv = document.getElementById('api-response');
+            const apiSection = document.getElementById('api-section');
+
+            responseDiv.textContent = '🔄 Creating business data via API (Port 2800)...';
+            apiSection.style.display = 'block';
+
+            try {
+                const newData = {
+                    name: 'Test Business Record',
+                    description: 'Created from frontend on port 2700',
+                    category: 'Test Category',
+                    value: Math.floor(Math.random() * 1000)
+                };
+
+                const response = await axios.post('http://localhost:2800/api/business-data', newData);
+
+                responseDiv.textContent = `✅ Business Data Created!\n\nStatus: ${response.status}\nResponse: ${JSON.stringify(response.data, null, 2)}`;
+            } catch (error) {
+                console.error('Create business data failed:', error);
+
+                let errorMessage = '❌ Create Business Data Failed!\n\n';
+                if (error.response) {
+                    errorMessage += `Status: ${error.response.status}\n`;
+                    errorMessage += `Response: ${JSON.stringify(error.response.data, null, 2)}`;
+                } else {
+                    errorMessage += `Error: ${error.message}`;
+                }
+
+                responseDiv.textContent = errorMessage;
+            }
+        }
+
+        async function getUserData() {
+            const responseDiv = document.getElementById('api-response');
+            const apiSection = document.getElementById('api-section');
+
+            responseDiv.textContent = '🔄 Getting user-specific data via API (Port 2800)...';
+            apiSection.style.display = 'block';
+
+            try {
+                const response = await axios.get('http://localhost:2800/api/user-data');
+
+                responseDiv.textContent = `✅ User Data Retrieved!\n\nStatus: ${response.status}\nResponse: ${JSON.stringify(response.data, null, 2)}`;
+            } catch (error) {
+                console.error('Get user data failed:', error);
+
+                let errorMessage = '❌ Get User Data Failed!\n\n';
+                if (error.response) {
+                    errorMessage += `Status: ${error.response.status}\n`;
+                    errorMessage += `Response: ${JSON.stringify(error.response.data, null, 2)}`;
+                } else {
+                    errorMessage += `Error: ${error.message}`;
+                }
+
+                responseDiv.textContent = errorMessage;
+            }
+        }
+
+        async function refreshToken() {
+            const statusDiv = document.getElementById('auth-status');
+            statusDiv.className = 'status info';
+            statusDiv.innerHTML = '🔄 Refreshing authentication...';
+
+            // Clear local storage and re-setup authentication
+            window.targetUITokenManager.clearLocalToken();
+            const authResult = await window.targetUITokenManager.setupAuthentication();
+
+            if (authResult.authenticated) {
+                showAuthenticatedUI(authResult);
+            } else {
+                showUnauthenticatedUI();
+            }
+        }
+
+        function redirectToLogin() {
+            console.log('🔄 Redirecting to login page...');
+            window.location.href = 'http://localhost:9000';
+        }
+
+        async function logout() {
+            if (confirm('Are you sure you want to logout?')) {
+                await window.targetUITokenManager.logout();
+            }
+        }
+
+        async function showDebugInfo() {
+            const debugDiv = document.getElementById('debug-info');
+            
+            try {
+                const localToken = window.targetUITokenManager.getLocalToken();
+                const indexedDBToken = await window.targetUITokenManager.getAuthToken();
+                
+                const debugInfo = {
+                    currentOrigin: window.location.origin,
+                    localStorageToken: localToken ? {
+                        hasToken: true,
+                        expiresAt: new Date(localToken.expiresAt).toISOString(),
+                        user: localToken.userInfo?.preferred_username
+                    } : null,
+                    indexedDBToken: indexedDBToken ? {
+                        hasToken: true,
+                        expiresAt: new Date(indexedDBToken.expiresAt).toISOString(),
+                        user: indexedDBToken.userInfo?.preferred_username,
+                        sourceOrigin: indexedDBToken.sourceOrigin
+                    } : null,
+                    timestamp: new Date().toISOString()
+                };
+
+                debugDiv.innerHTML = `<pre>${JSON.stringify(debugInfo, null, 2)}</pre>`;
+                debugDiv.style.display = 'block';
+            } catch (error) {
+                debugDiv.innerHTML = `<pre>Error getting debug info: ${error.message}</pre>`;
+                debugDiv.style.display = 'block';
+            }
+        }
+
+        async function clearAllData() {
+            if (confirm('This will clear all authentication data. Continue?')) {
+                window.targetUITokenManager.clearLocalToken();
+                await window.targetUITokenManager.clearAuthToken();
+
+                const statusDiv = document.getElementById('auth-status');
+                statusDiv.className = 'status info';
+                statusDiv.innerHTML = '🧹 All data cleared. Please refresh the page.';
+
+                setTimeout(() => {
+                    window.location.reload();
+                }, 2000);
+            }
+        }
+
+        async function recreateIndexedDB() {
+            if (confirm('This will recreate the IndexedDB database. This may fix token access issues. Continue?')) {
+                const statusDiv = document.getElementById('auth-status');
+                statusDiv.className = 'status info';
+                statusDiv.innerHTML = '🔄 Recreating IndexedDB...';
+
+                try {
+                    const success = await window.targetUITokenManager.clearAndRecreateDB();
+                    if (success) {
+                        statusDiv.className = 'status success';
+                        statusDiv.innerHTML = '✅ IndexedDB recreated successfully! Refreshing page...';
+                        setTimeout(() => {
+                            window.location.reload();
+                        }, 1500);
+                    } else {
+                        statusDiv.className = 'status error';
+                        statusDiv.innerHTML = '❌ Failed to recreate IndexedDB. Check console for details.';
+                    }
+                } catch (error) {
+                    statusDiv.className = 'status error';
+                    statusDiv.innerHTML = `❌ Error recreating IndexedDB: ${error.message}`;
+                }
+            }
+        }
+
+        // Manual refresh button for testing
+        document.addEventListener('keydown', (event) => {
+            if (event.ctrlKey && event.key === 'r') {
+                event.preventDefault();
+                refreshToken();
+            }
+        });
+
+        console.log('🌍 Target UI application loaded');
+        console.log('💡 Press Ctrl+R to manually refresh authentication');
+    </script>
+</body>
+</html>
